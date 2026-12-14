@@ -1,0 +1,57 @@
+name: Release
+
+# Builds the public CVs and publishes them as a release tagged with the date,
+# so that releases/latest/download/samy-difallah_cv-<lang>.pdf always points
+# to the newest one. The private build (phone number) is never made here.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cv.typ
+      - content/**
+      - fonts/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.1
+
+      - name: Build the PDFs
+        run: |
+          mkdir dist
+          for lang in en fr; do
+            typst compile --ignore-system-fonts --font-path fonts \
+              --input lang="$lang" cv.typ "dist/samy-difallah_cv-$lang.pdf"
+          done
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(TZ=Europe/Paris date +%F)
+          tag=$base
+          n=1
+          while gh release view "$tag" > /dev/null 2>&1; do
+            n=$((n + 1))
+            tag="$base.$n"
+          done
+          gh release create "$tag" dist/*.pdf \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes "CV built from $GITHUB_SHA." \
+            --latest
