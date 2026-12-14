@@ -2,7 +2,8 @@ name: Release
 
 # Builds the public CVs and publishes them as a release tagged with the date,
 # so that releases/latest/download/samy-difallah_cv-<lang>.pdf always points
-# to the newest one. The private build (phone number) is never made here.
+# to the newest one, then updates the README previews on the preview branch.
+# The private build (phone number) is never made here.
 
 on:
   push:
@@ -31,12 +32,14 @@ jobs:
         with:
           typst-version: 0.15.1
 
-      - name: Build the PDFs
+      - name: Build the PDFs and the README previews
         run: |
-          mkdir dist
+          mkdir dist "$RUNNER_TEMP/preview"
           for lang in en fr; do
             typst compile --ignore-system-fonts --font-path fonts \
               --input lang="$lang" cv.typ "dist/samy-difallah_cv-$lang.pdf"
+            typst compile --ignore-system-fonts --font-path fonts --ppi 144 \
+              --input lang="$lang" cv.typ "$RUNNER_TEMP/preview/samy-difallah_cv-$lang.png"
           done
 
       - name: Publish the release
@@ -55,3 +58,15 @@ jobs:
             --title "$tag" \
             --notes "CV built from $GITHUB_SHA." \
             --latest
+
+      # The README shows these images. They live on their own branch, replaced
+      # by a single new commit each time, so main gets no bot commits.
+      - name: Update the preview branch
+        run: |
+          git switch --orphan preview
+          cp "$RUNNER_TEMP"/preview/*.png .
+          git add ./*.png
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "chore: update the CV previews from $GITHUB_SHA"
+          git push --force origin preview
